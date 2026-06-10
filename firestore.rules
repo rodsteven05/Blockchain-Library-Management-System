@@ -1,0 +1,131 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isLibrarian() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'librarian';
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    function isLibrarianOrAdmin() {
+      return isLibrarian() || isAdmin();
+    }
+
+    function isOwnProfile(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isApprovalFieldsUnchanged() {
+      return !request.resource.data.diff(resource.data).affectedKeys()
+        .hasAny(['status', 'verified', 'verifiedBy', 'verifiedAt', 'approvalNote']);
+    }
+
+    match /users/{userId} {
+      allow read: if isOwnProfile(userId) || isLibrarianOrAdmin();
+      allow create: if isOwnProfile(userId);
+      allow update: if isOwnProfile(userId) && isApprovalFieldsUnchanged()
+        || isLibrarianOrAdmin();
+      allow delete: if isLibrarian();
+    }
+
+    match /books/{bookId} {
+      allow read: if true;
+      allow create, delete: if isLibrarianOrAdmin();
+      allow update: if isLibrarianOrAdmin()
+        || (isSignedIn() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['availableCopies']));
+    }
+
+    match /borrowings/{borrowingId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update: if isLibrarianOrAdmin()
+        || (isSignedIn() && resource.data.borrowerId == request.auth.uid);
+      allow delete: if isLibrarianOrAdmin();
+    }
+
+    match /fines/{fineId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update: if isLibrarianOrAdmin()
+        || (isSignedIn() && resource.data.borrowerId == request.auth.uid);
+      allow delete: if isLibrarianOrAdmin();
+    }
+
+    match /reservations/{reservationId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update: if isLibrarianOrAdmin()
+        || (isSignedIn() && resource.data.borrowerId == request.auth.uid);
+      allow delete: if isLibrarianOrAdmin()
+        || (isSignedIn() && resource.data.borrowerId == request.auth.uid);
+    }
+
+    match /settings/{settingId} {
+      allow read: if true;
+      allow write: if isLibrarianOrAdmin();
+    }
+
+    match /wishlist/{itemId} {
+      allow read: if isSignedIn()
+        && (resource.data.userId == request.auth.uid || isLibrarianOrAdmin());
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      allow delete: if (isSignedIn() && resource.data.userId == request.auth.uid)
+        || isLibrarian();
+      allow update: if false;
+    }
+
+    match /ratings/{ratingId} {
+      allow read: if true;
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      allow update: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow delete: if isLibrarian();
+    }
+
+    match /violations/{violationId} {
+      allow read: if isLibrarianOrAdmin();
+      allow create: if isLibrarianOrAdmin();
+      allow update: if isLibrarianOrAdmin();
+      allow delete: if isLibrarianOrAdmin();
+    }
+
+    match /audit_logs/{logId} {
+      allow read: if isLibrarianOrAdmin();
+      allow create: if isLibrarianOrAdmin();
+      allow delete: if isLibrarianOrAdmin();
+    }
+
+    match /admin_notifications/{notifId} {
+      allow read: if isLibrarianOrAdmin();
+      allow create: if isLibrarianOrAdmin();
+      allow update: if isLibrarianOrAdmin();
+      allow delete: if isLibrarianOrAdmin();
+    }
+
+    match /borrow_requests/{requestId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update: if isLibrarianOrAdmin()
+        || (isSignedIn() && resource.data.borrowerId == request.auth.uid);
+      allow delete: if isLibrarianOrAdmin();
+    }
+
+    match /notifications/{notifId} {
+      allow read: if isSignedIn()
+        && (resource.data.targetUserId == request.auth.uid || isLibrarianOrAdmin());
+      allow create: if isLibrarianOrAdmin();
+      allow update: if isLibrarianOrAdmin()
+        || (isSignedIn() && resource.data.targetUserId == request.auth.uid);
+      allow delete: if isLibrarianOrAdmin();
+    }
+  }
+}
